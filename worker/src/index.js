@@ -7,7 +7,7 @@
 const UA = 'Binder/1.2 (https://github.com/SteelPaladin/binder)';
 const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'album', 'game'];
 // Popularity needed for Common, Uncommon, Rare and Ultra rare. Anything lower is Secret rare.
-const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [3000, 800, 200, 50], comic: [600, 200, 60, 15], album: [1500000, 500000, 150000, 30000], game: [1000, 300, 100, 30] };
+const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], album: [1500000, 500000, 150000, 30000], game: [1000, 300, 100, 30] };
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV film', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Adventure', 10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10766: 'Soap', 10767: 'Talk', 10768: 'War' };
 
 class Problem extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
@@ -23,7 +23,7 @@ async function get(url, init = {}) {
   return r.json();
 }
 // One card. n is the popularity count, word is its unit.
-function card(m, id, o) { const n = o.n || 0; return { id: `${m}-${id}`, m, t: o.t, y: o.y, by: o.by || '', ...(o.g && { g: 1 }), s: o.s, x: o.x, p: `${n.toLocaleString('en-GB')} ${o.word}`, n, r: tier(m, n), ...(o.img && { img: o.img }), ...(o.wide && { wide: o.wide }) }; }
+function card(m, id, o) { const n = o.n || 0; return { id: `${m}-${id}`, m, t: o.t, y: o.y, by: o.by || '', ...(o.g && { g: 1 }), s: o.s, x: o.x, p: `${n.toLocaleString('en-GB')} ${n == 1 ? o.word.slice(0, -1) : o.word}`, n, r: tier(m, n), ...(o.img && { img: o.img }), ...(o.wide && { wide: o.wide }) }; }
 
 /* Films and TV: TMDB */
 const tmdb = (env, path) => { if (!env.TMDB_TOKEN) throw new Problem(503, 'no_key'); return get('https://api.themoviedb.org/3' + path, { headers: { authorization: `Bearer ${env.TMDB_TOKEN}` } }); };
@@ -52,16 +52,21 @@ async function gameSearch(env, q) {
 
 /* Books and comics: Open Library */
 const COMIC = /comic|graphic novel|manga/i;
-const shelf = m => async (env, q, by) => {
-  const p = new URLSearchParams({ q: m == 'comic' ? `${q} subject:(comics OR "graphic novels" OR manga)` : q, limit: '25', fields: 'key,title,author_name,first_publish_year,cover_i,ratings_average,readinglog_count,subject' }); if (by) p.set('author', by);
+const shelf = m => async (env, q, by) => { // with an author we already know what it is, so search on that alone
+  const p = new URLSearchParams({ q: m == 'comic' && !by ? `${q} subject:(comics OR "graphic novels" OR manga)` : q, limit: '25', fields: 'key,title,author_name,first_publish_year,cover_i,ratings_average,readinglog_count,subject' }); if (by) p.set('author', by);
   const docs = (await get('https://openlibrary.org/search.json?' + p)).docs || [];
-  return docs.filter(d => m == 'comic' || !(d.subject || []).slice(0, 12).some(s => COMIC.test(s))).slice(0, 20).map(d => card(m, 'ol-' + d.key.split('/').pop().toLowerCase(), { t: d.title, y: d.first_publish_year || null, by: d.author_name?.[0], s: round(d.ratings_average, 100), x: 5, n: d.readinglog_count, word: 'readers', img: d.cover_i ? 'ol/' + d.cover_i : '' }));
+  return docs.filter(d => (by || d.readinglog_count || d.ratings_average) && (by || m == 'comic' || !(d.subject || []).slice(0, 12).some(s => COMIC.test(s)))).slice(0, 20).map(d => card(m, 'ol-' + d.key.split('/').pop().toLowerCase(), { t: d.title, y: d.first_publish_year || null, by: d.author_name?.[0], s: round(d.ratings_average, 100), x: 5, n: d.readinglog_count, word: 'readers', img: d.cover_i ? 'ol/' + d.cover_i : '' }));
 };
 
 /* Albums: MusicBrainz for the details, ListenBrainz for popularity, Cover Art Archive for sleeves */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function musicbrainz(params) { // it allows about one request a second and often asks callers to come back
+  for (let i = 0; ; i++) try { return await get('https://musicbrainz.org/ws/2/release-group?' + new URLSearchParams({ fmt: 'json', ...params })); } catch (e) { if (e.code != 'source_busy' || i > 1) throw e; await wait(1100 + i * 900); }
+}
 async function albumSearch(env, q, by) {
-  const esc = s => s.replace(/[+\-&|!(){}\[\]^"~*?:\\/]/g, '\\$&'), query = by ? `releasegroup:"${esc(q)}" AND artist:"${esc(by)}"` : `(releasegroup:(${esc(q)}) OR artist:(${esc(q)})) AND primarytype:album`;
-  const groups = (await get(`https://musicbrainz.org/ws/2/release-group?fmt=json&limit=20&query=${encodeURIComponent(query)}`))['release-groups'] || []; if (!groups.length) return [];
+  const esc = s => s.replace(/[+\-&|!(){}\[\]^"~*?:\\/]/g, '\\$&');
+  const found = (await musicbrainz(by ? { limit: '15', query: `releasegroup:"${esc(q)}" AND artist:"${esc(by)}"` } : { limit: '50', dismax: 'true', query: q }))['release-groups'] || [];
+  const groups = found.filter(g => by || (['Album', 'EP'].includes(g['primary-type']) && !(g['secondary-types'] || []).some(t => /Interview|Audiobook|Spokenword/.test(t)))).slice(0, 30); if (!groups.length) return [];
   const heard = {}; try { for (const p of await get('https://api.listenbrainz.org/1/popularity/release-group', { method: 'POST', body: JSON.stringify({ release_group_mbids: groups.map(g => g.id) }), headers: { 'content-type': 'application/json' } })) heard[p.release_group_mbid] = p.total_listen_count || 0; } catch (e) { console.warn(JSON.stringify({ source: 'listenbrainz', error: String(e.message) })); }
   return groups.map(g => card('album', 'mb-' + g.id, { t: g.title, y: year(g['first-release-date']), by: (g['artist-credit'] || []).map(a => a.name + (a.joinphrase || '')).join(''), s: null, x: 10, n: heard[g.id], word: 'plays', img: 'caa/' + g.id }));
 }
