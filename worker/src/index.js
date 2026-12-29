@@ -73,9 +73,11 @@ async function albumMatch(t, by) {
 
 const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic'), album: albumSearch };
 
+/* Deezer matches parts of words, so albums that hold every word typed go first. */
+const whole = (c, q) => { const has = new Set(flat(`${c.t} ${c.by}`).split(' ')); return +flat(q).split(' ').every(x => has.has(x)); };
 async function search(env, m, q) {
   const list = m == 'all' ? TYPES : [m], done = await Promise.allSettled(list.map(k => SEARCH[k](env, q))), items = [], missing = {};
-  done.forEach((d, i) => { if (d.status == 'fulfilled') items.push(...d.value.filter(c => c.t).sort((a, b) => b.n - a.n)); else { missing[list[i]] = d.reason.code || 'source_error'; console.warn(JSON.stringify({ search: list[i], error: String(d.reason.message) })); } });
+  done.forEach((d, i) => { if (d.status == 'fulfilled') items.push(...d.value.filter(c => c.t).sort((a, b) => (list[i] == 'album' ? whole(b, q) - whole(a, q) : 0) || b.n - a.n)); else { missing[list[i]] = d.reason.code || 'source_error'; console.warn(JSON.stringify({ search: list[i], error: String(d.reason.message) })); } });
   if (!items.length && Object.keys(missing).length == list.length) throw new Problem(503, missing[list[0]]); return { items, missing };
 }
 // Picks the result with the same title, nearest year and, when known, the same person.
