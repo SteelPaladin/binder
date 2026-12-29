@@ -11,16 +11,18 @@ const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'game'];
 const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], game: [1000, 300, 100, 30] };
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV film', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Adventure', 10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10766: 'Soap', 10767: 'Talk', 10768: 'War' };
 
-class Problem extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
+class Problem extends Error { constructor(status, code, from) { super(code); this.status = status; this.code = code; this.from = from; } }
 const flat = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const tier = (m, n) => { const i = CUTS[m].findIndex(c => n >= c); return i < 0 ? 4 : i; };
 const year = d => +String(d || '').slice(0, 4) || null;
 const round = (n, k) => n ? Math.round(n * k) / k : null;
 
-async function get(url, init = {}) {
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function get(url, init = {}, tries = 2) {
   const r = await fetch(url, { ...init, headers: { accept: 'application/json', 'user-agent': UA, ...init.headers }, signal: AbortSignal.timeout(9000) });
   if (r.status == 404) { await r.body?.cancel(); throw new Problem(404, 'not_found'); }
-  if (!r.ok) { await r.body?.cancel(); throw new Problem(r.status == 429 || r.status == 503 ? 503 : 502, r.status == 401 || r.status == 403 ? 'key_refused' : r.status == 429 || r.status == 503 ? 'source_busy' : 'source_error'); }
+  if (r.status >= 500 && tries > 1) { await r.body?.cancel(); await wait(500); return get(url, init, tries - 1); }
+  if (!r.ok) { await r.body?.cancel(); throw new Problem(r.status == 429 || r.status == 503 ? 503 : 502, r.status == 401 || r.status == 403 ? 'key_refused' : r.status == 429 || r.status == 503 ? 'source_busy' : 'source_error', r.status); }
   return r.json();
 }
 // One card. n is the popularity count, word is its unit.
@@ -70,7 +72,7 @@ async function search(env, m, q) {
 async function match(env, m, t, y, by) {
   const query = t.replace(/\s*\([^)]*\)$/, ''), named = by && ['book', 'comic'].includes(m); let list = await SEARCH[m](env, query, named ? by : ''); if (!list.length && named) list = await SEARCH[m](env, `${query} ${by}`);
   const want = flat(query), who = flat(by || ''); let best = null, top = 0;
-  for (const c of list) { const got = flat(c.t); let k = got == want ? 60 : got.startsWith(want + ' ') || want.startsWith(got + ' ') ? 34 : 0; if (!k) continue; const gap = y && c.y ? Math.abs(y - c.y) : 5; k += gap == 0 ? 25 : gap == 1 ? 18 : gap < 4 ? 6 : named ? 0 : -25; if (who && flat(c.by).includes(who.split(' ').pop())) k += 15; k += Math.min(8, Math.log10(1 + c.n) * 1.4) + (c.img ? 3 : 0); if (k > top) { top = k; best = c; } }
+  for (const c of list) { const got = flat(c.t); let k = got == want ? 60 : got.startsWith(want + ' ') || want.startsWith(got + ' ') ? 34 : 0; if (!k) continue; const gap = y && c.y ? Math.abs(y - c.y) : 5; k += named ? (gap < 2 ? 6 : 0) : gap == 0 ? 25 : gap == 1 ? 18 : gap < 4 ? 6 : -25; if (who && flat(c.by).includes(who.split(' ').pop())) k += 15; k += named ? Math.min(40, Math.log10(1 + c.n) * 10) : Math.min(8, Math.log10(1 + c.n) * 1.4) + (c.img ? 3 : 0); if (k > top) { top = k; best = c; } }
   if (!best || top < 45) throw new Problem(404, 'no_match'); return m == 'film' ? screenItem(env, m, best.id.split('-').pop()) : best;
 }
 
@@ -102,7 +104,7 @@ export default {
   async fetch(request, env) {
     const head = { 'access-control-allow-origin': env.SITE || '*', 'access-control-allow-methods': 'GET' }; if (request.method == 'OPTIONS') return new Response(null, { status: 204, headers: head });
     let r; try { if (request.method != 'GET' && request.method != 'HEAD') throw new Problem(405, 'get_only'); r = await route(request, env); }
-    catch (e) { const known = e instanceof Problem; if (!known) console.error(JSON.stringify({ path: new URL(request.url).pathname, error: String(e) })); const code = known ? e.code : e.name == 'TimeoutError' ? 'source_busy' : 'unexpected'; r = Response.json({ error: code }, { status: known ? e.status : e.name == 'TimeoutError' ? 503 : 500, headers: { 'cache-control': ['no_match', 'no_art'].includes(code) && e.status == 404 ? `public, max-age=${DAY}` : 'no-store' } }); }
+    catch (e) { const known = e instanceof Problem; if (!known) console.error(JSON.stringify({ path: new URL(request.url).pathname, error: String(e) })); const code = known ? e.code : e.name == 'TimeoutError' ? 'source_busy' : 'unexpected'; r = Response.json({ error: code, ...(known && e.from && { source_status: e.from }) }, { status: known ? e.status : e.name == 'TimeoutError' ? 503 : 500, headers: { 'cache-control': ['no_match', 'no_art'].includes(code) && e.status == 404 ? `public, max-age=${DAY}` : 'no-store' } }); }
     for (const k in head) r.headers.set(k, head[k]); return r;
   }
 };
