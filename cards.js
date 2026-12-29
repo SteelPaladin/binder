@@ -8,6 +8,8 @@ const Cards = (() => {
     book: { name: 'Book', plural: 'Books', by: 'Written by', main: '#cf9433', tint: '#f2c272', deep: '#33230a' },
     comic: { name: 'Comic', plural: 'Comics', by: 'Written by', main: '#d43f80', tint: '#ff92bd', deep: '#380f22' },
     album: { name: 'Album', plural: 'Albums', by: '', main: '#8468e0', tint: '#bfaeff', deep: '#1f1740' },
+    gig: { name: 'Concert', plural: 'Concerts', by: 'At', main: '#8ba31c', tint: '#d5e97c', deep: '#232a08' },
+    fest: { name: 'Festival', plural: 'Festivals', by: '', main: '#1390c4', tint: '#86d5f6', deep: '#07283a' },
     game: { name: 'Game', plural: 'Games', by: 'Developed by', main: '#1f9d88', tint: '#74dcc9', deep: '#08302a' }
   };
   const RARITY = ['Common', 'Uncommon', 'Rare', 'Ultra rare', 'Secret rare'];
@@ -165,9 +167,10 @@ const Cards = (() => {
   }
   // Real artwork, when it has loaded: it.pic is the poster, cover or sleeve; it.scene a wide still.
   function fitted(c, im, x, y, w, h, cover, top = .5) { const k = (cover ? Math.max : Math.min)(w / im.naturalWidth, h / im.naturalHeight), W = im.naturalWidth * k, H = im.naturalHeight * k; c.drawImage(im, x + (w - W) / 2, y + (h - H) * top, W, H); }
+  const LIVE = it => it.m == 'gig' || it.m == 'fest';
   function picture(c, it, x, y, w, h, full) {
     if (!it.pic && !it.scene) return art(c, it, x, y, w, h); c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.imageSmoothingQuality = 'high';
-    if (full) fitted(c, it.pic || it.scene, x, y, w, h, true, it.m == 'album' ? .5 : .12); else if (it.scene) fitted(c, it.scene, x, y, w, h, true);
+    if (full) fitted(c, it.pic || it.scene, x, y, w, h, true, it.m == 'album' ? .5 : LIVE(it) ? .3 : .12); else if (it.scene) fitted(c, it.scene, x, y, w, h, true, LIVE(it) ? .22 : .5);
     else { const s = document.createElement('canvas'); s.width = 24; s.height = 20; const z = s.getContext('2d'); fitted(z, it.pic, 0, 0, 24, 20, true); c.imageSmoothingEnabled = true; c.drawImage(s, x - 30, y - 30, w + 60, h + 60); c.fillStyle = '#0000006e'; c.fillRect(x, y, w, h); c.shadowColor = '#000a'; c.shadowBlur = 34; c.shadowOffsetY = 10; fitted(c, it.pic, x, y + 20, w, h - 40, false); c.shadowColor = '#0000'; }
     c.restore();
   }
@@ -180,6 +183,7 @@ const Cards = (() => {
   function icon(c, m, x, y, s) { // little medium emblem in a disc
     c.save(); c.translate(x, y); c.scale(s / 24, s / 24); c.fillStyle = '#fff'; c.strokeStyle = '#fff'; c.lineWidth = 2.6; c.lineJoin = 'round';
     if (m == 'film') { rr(c, -10, -8, 20, 16, 2.5); c.stroke(); poly(c, '#fff', [-3, -4.5], [5, 0], [-3, 4.5]); } if (m == 'tv') { rr(c, -11, -7, 22, 14, 3); c.stroke(); c.beginPath(); c.moveTo(-5, -12); c.lineTo(0, -7); c.lineTo(5, -12); c.moveTo(-6, 10); c.lineTo(6, 10); c.stroke(); }
+    if (m == 'gig') { rr(c, -4.5, -12, 9, 14, 4.5); c.fill(); c.beginPath(); c.arc(0, -2.5, 8.5, 0, Math.PI); c.moveTo(0, 6); c.lineTo(0, 11); c.moveTo(-5, 11); c.lineTo(5, 11); c.stroke(); } if (m == 'fest') { c.beginPath(); c.moveTo(0, -8); c.lineTo(-12, 9); c.lineTo(12, 9); c.closePath(); c.moveTo(-4.5, 9); c.lineTo(0, 1); c.lineTo(4.5, 9); c.moveTo(-2.5, -11.5); c.lineTo(0, -8); c.lineTo(2.5, -11.5); c.stroke(); }
     if (m == 'comic') { rr(c, -11, -10, 22, 15, 6); c.stroke(); poly(c, '#fff', [-5, 5], [2, 5], [-6, 11]); c.fillRect(-1.3, -7, 2.6, 5.5); disc(c, 0, 1.4, 1.5, '#fff'); } if (m == 'album') { c.beginPath(); c.arc(0, 0, 11, 0, 7); c.stroke(); c.lineWidth = 1.6; c.beginPath(); c.arc(0, 0, 7, .3, 1.5); c.stroke(); c.beginPath(); c.arc(0, 0, 7, 3.4, 4.6); c.stroke(); disc(c, 0, 0, 3, '#fff'); } if (m == 'book') { c.beginPath(); c.moveTo(0, -6); c.quadraticCurveTo(-5, -10, -11, -8); c.lineTo(-11, 7); c.quadraticCurveTo(-5, 5, 0, 9); c.quadraticCurveTo(5, 5, 11, 7); c.lineTo(11, -8); c.quadraticCurveTo(5, -10, 0, -6); c.lineTo(0, 9); c.stroke(); } if (m == 'game') { rr(c, -12, -7, 24, 14, 7); c.stroke(); c.fillRect(-8, -1.3, 7, 2.6); c.fillRect(-5.8, -3.5, 2.6, 7); disc(c, 4, 2, 1.7, '#fff'); disc(c, 7.5, -1.8, 1.7, '#fff'); } c.restore();
   }
   function gem(c, r, x, y, s, f) { c.fillStyle = f; if (r == 0) disc(c, x, y, s * .72, f); else if (r == 1) poly(c, f, [x, y - s], [x + s * .8, y], [x, y + s], [x - s * .8, y]); else { const n = r - 1; for (let i = 0; i < n; i++) { c.fillStyle = f; star(c, x + i * s * 1.9, y, s, 1); } } }
@@ -209,21 +213,21 @@ const Cards = (() => {
     else { picture(c, it, 36, 84, 678, 556); c.lineWidth = 3; c.strokeStyle = it.r == 2 ? '#e9c878' : it.r == 1 ? '#cfd7de' : '#ffffff40'; c.strokeRect(36, 84, 678, 556); }
     c.fillStyle = '#ffffffe0'; c.font = `600 26px ${TEXT}`; c.textAlign = 'left'; c.fillText(M.name, 44, 52); c.textAlign = 'right'; c.fillText(it.y || '', 706, 52);
     disc(c, 662, 640, 41, border(c, it.r)); disc(c, 662, 640, 36, M.main); icon(c, it.m, 662, 640, 38);
-    c.textAlign = 'left'; c.fillStyle = '#fff'; title(c, it.t, 44, 714, 655); c.font = `500 27px ${TEXT}`; c.fillStyle = M.tint; c.fillText(clip(c, (M.by && !it.g ? M.by + ' ' : '') + it.by, 655), 45, 785);
+    c.textAlign = 'left'; c.fillStyle = '#fff'; title(c, it.t, 44, 714, 655); c.font = `500 27px ${TEXT}`; c.fillStyle = M.tint; c.fillText(clip(c, (M.by && it.by && !it.g ? M.by + ' ' : '') + it.by, 655), 45, 785);
     c.fillStyle = '#ffffff2e'; c.fillRect(44, 822, 662, 1.5); c.fillRect(44, 950, 662, 1.5); const P = short(it.p), rated = row && row.log && row.rate;
     const col = (x, big, small, lab, f = '#fff') => { c.fillStyle = f; c.font = `600 45px ${TEXT}`; track(c, -.8); c.fillText(big, x, 869); const w = c.measureText(big).width; track(c, 0); if (small) { c.fillStyle = '#ffffff90'; c.font = `500 25px ${TEXT}`; c.fillText(small, x + w + 4, 874); } c.fillStyle = '#ffffffa8'; c.font = `500 24px ${TEXT}`; c.fillText(lab, x, 916); return w; };
-    if (it.m == 'album') it.s == null ? col(44, String(it.y || '–'), '', 'Released') : col(44, String(it.s), '/500', 'Critics’ rank'); else if (it.s == null) col(44, '–', '', 'Public score'); else col(44, String(it.s), '/' + it.x, 'Public score'); col(290, P[0], '', P[1][0].toUpperCase() + P[1].slice(1));
+    if (it.m == 'gig') col(44, row && row.log ? longDate(row.date).replace(/ (\w{3})\w* \d+$/, ' $1') : '–', '', 'Date'); else if (it.m == 'fest') col(44, String(it.y || '–'), '', 'Year'); else if (it.m == 'album') it.s == null ? col(44, String(it.y || '–'), '', 'Released') : col(44, String(it.s), '/500', 'Critics’ rank'); else if (it.s == null) col(44, '–', '', 'Public score'); else col(44, String(it.s), '/' + it.x, 'Public score'); col(290, LIVE(it) && P[0] == '0' ? '–' : P[0], '', P[1][0].toUpperCase() + P[1].slice(1));
     if (rated) { const w = col(520, String(row.rate), '', 'Your rating'); c.fillStyle = M.tint; star(c, 520 + w + 26, 867, 18, 1); } else col(520, '–', '', row && row.log ? 'No rating' : 'Your rating', '#ffffff70'); footer(c, it); c.restore();
   }
   function longDate(d) { const [y, m, k] = d.split('-').map(Number); return new Date(y, m - 1, k).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); }
   function back(c, it, row) {
     const M = MEDIA[it.m]; c.save(); frame(c, it); c.textBaseline = 'middle'; c.fillStyle = '#ffffffe0'; c.font = `600 26px ${TEXT}`; c.textAlign = 'left'; c.fillText(M.name, 44, 52); c.textAlign = 'right'; c.fillText(it.y || '', 706, 52); c.textAlign = 'left'; c.fillStyle = '#fff'; title(c, it.t, 44, 134, 655, 54); c.fillStyle = '#ffffff2e'; c.fillRect(44, 196, 662, 1.5); c.fillRect(44, 950, 662, 1.5);
     if (row && row.log) {
-      c.fillStyle = M.tint; if (row.rate) starRow(c, 44, 256, 29, row.rate); else { c.font = `600 34px ${TEXT}`; c.fillText('Logged', 44, 256); } c.fillStyle = '#ffffffb0'; c.textAlign = 'right'; c.font = `500 26px ${TEXT}`; c.fillText(longDate(row.date), 706, 257); c.textAlign = 'left'; c.fillStyle = row.text ? '#fffffff2' : '#ffffff80';
+      c.fillStyle = M.tint; if (row.rate) starRow(c, 44, 256, 29, row.rate); else { c.font = `600 34px ${TEXT}`; c.fillText('Logged', 44, 256); } c.fillStyle = '#ffffffb0'; c.textAlign = 'right'; c.font = `500 26px ${TEXT}`; c.fillText(it.m == 'fest' ? String(it.y) : longDate(row.date), 706, 257); c.textAlign = 'left'; c.fillStyle = row.text ? '#fffffff2' : '#ffffff80';
       let s = 42, l; const text = row.text || 'No review yet.'; do { c.font = `500 ${s}px ${TEXT}`; l = lines(c, text, 655); s -= 2; } while (l.length * (s + 2) * 1.36 > 600 && s > 20); const lh = (s + 2) * 1.36, max = Math.floor(600 / lh); if (l.length > max) { l = l.slice(0, max); l[max - 1] = l[max - 1].slice(0, -1) + '…'; } l.forEach((t, i) => c.fillText(t, 44, 346 + i * lh));
     } else { c.fillStyle = '#fff'; starRow(c, 44, 256, 29, 0); c.fillStyle = '#ffffff80'; c.font = `500 38px ${TEXT}`; c.fillText('Your review will go here.', 44, 346); } footer(c, it); c.restore();
   }
-  function sealed(c) { c.save(); rr(c, 0, 0, W, H, 38); c.clip(); c.fillStyle = border(c, 2); c.fillRect(0, 0, W, H); rr(c, 15, 15, W - 30, H - 30, 25); c.fillStyle = grad(c, 0, 0, W, H, ['#24201d', '#0d0b0b']); c.fill(); c.clip(); const k = Object.values(MEDIA).map(m => m.main); c.lineWidth = 15; for (let i = 0; i < 18; i++) { c.strokeStyle = k[i % 6]; c.globalAlpha = 1 - i * .035; c.beginPath(); c.arc(W / 2, H * .43, 34 + i * 31, 0, 7); c.stroke(); } c.globalAlpha = 1; c.fillStyle = grad(c, 0, 560, 0, 860, ['#0d0b0b00', '#0d0b0b']); c.fillRect(0, 560, W, H); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 86px ${TEXT}`; track(c, -2); c.fillText('Binder', W / 2, 908); track(c, 0); c.restore(); }
+  function sealed(c) { c.save(); rr(c, 0, 0, W, H, 38); c.clip(); c.fillStyle = border(c, 2); c.fillRect(0, 0, W, H); rr(c, 15, 15, W - 30, H - 30, 25); c.fillStyle = grad(c, 0, 0, W, H, ['#24201d', '#0d0b0b']); c.fill(); c.clip(); const k = Object.values(MEDIA).map(m => m.main); c.lineWidth = 15; for (let i = 0; i < 18; i++) { c.strokeStyle = k[i % k.length]; c.globalAlpha = 1 - i * .035; c.beginPath(); c.arc(W / 2, H * .43, 34 + i * 31, 0, 7); c.stroke(); } c.globalAlpha = 1; c.fillStyle = grad(c, 0, 560, 0, 860, ['#0d0b0b00', '#0d0b0b']); c.fillRect(0, 560, W, H); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 86px ${TEXT}`; track(c, -2); c.fillText('Binder', W / 2, 908); track(c, 0); c.restore(); }
   function make(fn, scale, ...a) { const k = document.createElement('canvas'); k.width = W * scale; k.height = H * scale; const c = k.getContext('2d'); c.scale(scale, scale); fn(c, ...a); return k; }
   return { W, H, MEDIA, RARITY, DISPLAY, TEXT, front, back, sealed, foil, clip, track, make, rr, grad, lines, starRow, disc, thumb(it, row, scale = .44) { return make(c => { front(c, it, row); c.save(); rr(c, 0, 0, W, H, 38); c.clip(); foil(c, it.r); c.restore(); }, scale); } };
 })();

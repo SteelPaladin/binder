@@ -1,13 +1,13 @@
-// Binder's go-between. It holds the API keys, turns TMDB, IGDB, Open Library and Deezer into one card format, and serves artwork.
-//   GET /search?m=all|film|tv|book|comic|album|game&q=...   up to 20 cards per type
+// Binder's go-between. It holds the API keys, turns TMDB, IGDB, Open Library, Deezer and Wikidata into one card format, and serves artwork.
+//   GET /search?m=all|film|tv|book|comic|album|gig|fest|game&q=...   up to 20 cards per type
 //   GET /match?m=...&t=title&y=year&by=person               the best card for a known title
 //   GET /item/film/123                                      a film or show with its director or creator
 //   GET /img/<source>/<s|l>/<id>                            artwork, with headers that let Binder draw it
 //   GET /health                                             which sources have keys
 const UA = 'Binder/1.2 (https://github.com/SteelPaladin/binder)';
-const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'album', 'game'];
+const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'album', 'gig', 'fest', 'game'];
 // Popularity needed for Common, Uncommon, Rare and Ultra rare. Anything lower is Secret rare.
-const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], album: [60000, 15000, 3000, 400], game: [1000, 300, 100, 30] };
+const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], album: [60000, 15000, 3000, 400], gig: [2000000, 250000, 40000, 3000], fest: [25, 10, 5, 2], game: [1000, 300, 100, 30] };
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV film', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Adventure', 10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10766: 'Soap', 10767: 'Talk', 10768: 'War' };
 
 class Problem extends Error { constructor(status, code, from) { super(code); this.status = status; this.code = code; this.from = from; } }
@@ -72,13 +72,33 @@ async function albumMatch(t, by) {
   const d = mine.find(d => flat(d.title) == want) || mine.find(d => plain(d.title) == want) || mine.find(d => plain(d.title).startsWith(want) || want.startsWith(plain(d.title))); if (!d) throw new Problem(404, 'no_match'); return album(d);
 }
 
-const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic'), album: albumSearch };
+/* Live music. Concerts: the artist, from Deezer; the app adds the person's own date and venue. */
+async function gigSearch(env, q) {
+  const name = flat(q.replace(YEAR, ' ')) || flat(q), list = (await deezer(`/search/artist?limit=15&q=${encodeURIComponent(name)}`)).data || [], words = name.split(' ');
+  const starts = a => { const has = flat(a.name).split(' '); return words.every(w => has.some(h => h.startsWith(w))); }, inside = a => ` ${name} `.includes(` ${flat(a.name)} `);
+  const seen = new Set(), hits = list.filter(starts); return (hits.length ? hits : list.filter(inside)).filter(a => flat(a.name) && !seen.has(flat(a.name)) && seen.add(flat(a.name))).slice(0, 6)
+    .map(a => card('gig', 'dz-' + a.id, { t: a.name, y: null, s: null, x: 10, n: a.nb_fan, word: 'fans', img: (/\/artist\/([0-9a-f]{32})\//.exec(a.picture_medium || '') || [])[1]?.replace(/^/, 'dza/') }));
+}
+/* Festivals: Wikidata, one card per year between the first and the last (or next) one. It can't tell which years were cancelled. */
+const YEAR = /\b(?:19[3-9]\d|20\d\d)\b/, wiki = p => get('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ format: 'json', ...p }));
+async function festSearch(env, q, all) {
+  const only = +(YEAR.exec(q) || [])[0] || 0, name = flat(q.replace(YEAR, ' ')); if (!name) return [];
+  const ids = ((await wiki({ action: 'query', list: 'search', srlimit: '8', srprop: '', srsearch: `${name} haswbstatement:P31=Q868557|P31=Q132241` })).query?.search || []).map(s => s.title); if (!ids.length) return [];
+  const found = Object.values((await wiki({ action: 'wbgetentities', ids: ids.join('|'), props: 'labels|descriptions|claims|sitelinks', languages: 'en|mul' })).entities || {});
+  const claim = (e, ...ps) => { for (const p of ps) for (const c of e.claims?.[p] || []) { const v = c.rank != 'deprecated' && c.mainsnak?.datavalue?.value; if (v) return v; } }, at = (e, ...ps) => +(/^\+(\d{4})/.exec(claim(e, ...ps)?.time || '') || [])[1] || 0, next = new Date().getUTCFullYear() + 1;
+  const list = found.map(e => ({ e, t: (e.labels?.en || e.labels?.mul)?.value, about: e.descriptions?.en?.value || '', n: Object.keys(e.sitelinks || {}).filter(k => k.endsWith('wiki') && !/^(commons|species|meta)/.test(k)).length, from: at(e, 'P571', 'P580') || next - 12, to: at(e, 'P576', 'P582') || next, spot: claim(e, 'P131', 'P276', 'P17')?.id }))
+    .filter(f => f.t && !YEAR.test(f.t) && (!/film|book|librar|literary|theatre|fringe|comedy|beer|food/i.test(f.about + f.t) || /music/i.test(f.about))).sort((a, b) => b.n - a.n);
+  const spots = [...new Set(list.map(f => f.spot).filter(Boolean))], names = spots.length ? (await wiki({ action: 'wbgetentities', ids: spots.join('|'), props: 'labels', languages: 'en|mul' })).entities || {} : {};
+  return list.flatMap((f, i) => { const years = []; for (let y = Math.min(f.to, next); y >= f.from; y--) if (!only || y == only) years.push(y); const l = names[f.spot]?.labels; return years.slice(0, all ? (i ? 1 : 3) : i ? 4 : 70).map(y => card('fest', `wd-${f.e.id.toLowerCase()}-${y}`, { t: f.t, y, by: (l?.en || l?.mul)?.value, s: null, x: 10, n: f.n, word: 'wiki pages' })); });
+}
+
+const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic'), album: albumSearch, gig: gigSearch, fest: festSearch };
 
 /* Deezer matches parts of words, so albums that hold every word typed go first. */
 const whole = (c, q) => { const has = new Set(flat(`${c.t} ${c.by}`).split(' ')); return +flat(q).split(' ').every(x => has.has(x)); };
 async function search(env, m, q) {
-  const list = m == 'all' ? TYPES : [m], done = await Promise.allSettled(list.map(k => SEARCH[k](env, q))), items = [], missing = {};
-  done.forEach((d, i) => { if (d.status == 'fulfilled') items.push(...d.value.filter(c => c.t).sort((a, b) => (list[i] == 'album' ? whole(b, q) - whole(a, q) : 0) || b.n - a.n)); else { missing[list[i]] = d.reason.code || 'source_error'; console.warn(JSON.stringify({ search: list[i], error: String(d.reason.message) })); } });
+  const list = m == 'all' ? TYPES : [m], done = await Promise.allSettled(list.map(k => SEARCH[k](env, q, k == 'fest' && m == 'all'))), items = [], missing = {};
+  done.forEach((d, i) => { if (d.status == 'fulfilled') items.push(...d.value.filter(c => c.t).sort((a, b) => (['album', 'gig'].includes(list[i]) ? whole(b, q) - whole(a, q) : 0) || b.n - a.n)); else { missing[list[i]] = d.reason.code || 'source_error'; console.warn(JSON.stringify({ search: list[i], error: String(d.reason.message) })); } });
   if (!items.length && Object.keys(missing).length == list.length) throw new Problem(503, missing[list[0]]); return { items, missing };
 }
 // Picks the result with the same title, nearest year and, when known, the same person.
@@ -94,7 +114,8 @@ const ART = {
   tmdb: [/^[A-Za-z0-9]+\.(?:jpg|png)$/, (s, id) => `https://image.tmdb.org/t/p/${s == 's' ? 'w342' : 'w780'}/${id}`],
   igdb: [/^[a-z0-9_]+$/i, (s, id) => `https://images.igdb.com/igdb/image/upload/${s == 's' ? 't_cover_big' : 't_720p'}/${id}.jpg`],
   ol: [/^\d+$/, (s, id) => `https://covers.openlibrary.org/b/id/${id}-${s == 's' ? 'M' : 'L'}.jpg?default=false`],
-  dz: [/^[0-9a-f]{32}$/, (s, id) => `https://cdn-images.dzcdn.net/images/cover/${id}/${s == 's' ? '250x250' : '1000x1000'}-000000-80-0-0.jpg`]
+  dz: [/^[0-9a-f]{32}$/, (s, id) => `https://cdn-images.dzcdn.net/images/cover/${id}/${s == 's' ? '250x250' : '1000x1000'}-000000-80-0-0.jpg`],
+  dza: [/^[0-9a-f]{32}$/, (s, id) => `https://cdn-images.dzcdn.net/images/artist/${id}/${s == 's' ? '500x500' : '1000x1000'}-000000-80-0-0.jpg`]
 };
 async function image(src, size, id) {
   const a = Object.hasOwn(ART, src) && ART[src]; if (!a || !a[0].test(id)) throw new Problem(404, 'not_found'); const r = await fetch(a[1](size, id), { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(12000) }), type = r.headers.get('content-type') || '';
@@ -104,12 +125,12 @@ async function image(src, size, id) {
 
 async function route(request, env) {
   const url = new URL(request.url), q = k => (url.searchParams.get(k) || '').trim().slice(0, 120), json = (b, age) => Response.json(b, { headers: age ? { 'cache-control': 'public, max-age=1800', 'cloudflare-cdn-cache-control': `public, max-age=${age}` } : { 'cache-control': 'no-store' } }); let hit;
-  if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true, albums: true });
+  if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true, albums: true, live_music: true });
   if (hit = url.pathname.match(/^\/img\/([a-z]+)\/([sl])\/([\w.-]{1,80})$/)) return image(hit[1], hit[2], hit[3]);
   if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'none' })).success) throw new Problem(429, 'slow_down');
   if (hit = url.pathname.match(/^\/item\/(film|tv)\/(\d{1,9})$/)) return json(await screenItem(env, hit[1], hit[2]), 7 * DAY);
   const m = q('m'); if (url.pathname == '/search') { if ((m != 'all' && !TYPES.includes(m)) || q('q').length < 2) throw new Problem(400, 'bad_request'); const r = await search(env, m, q('q')); return json(r, Object.keys(r.missing).length ? 0 : DAY); }
-  if (url.pathname == '/match') { if (!TYPES.includes(m) || !q('t')) throw new Problem(400, 'bad_request'); return json(await match(env, m, q('t'), +q('y') || 0, q('by')), 14 * DAY); }
+  if (url.pathname == '/match') { if (!TYPES.includes(m) || ['gig', 'fest'].includes(m) || !q('t')) throw new Problem(400, 'bad_request'); return json(await match(env, m, q('t'), +q('y') || 0, q('by')), 14 * DAY); }
   throw new Problem(404, 'not_found');
 }
 
