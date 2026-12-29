@@ -7,7 +7,7 @@
 	"compatibility_date": "2026-12-17",
 	"workers_dev": true,
 	// Repeat requests are answered from Cloudflare's cache without using the sources' limits.
-	"cache": { "enabled": true, "cross_version_cache": true },
+	"cache": { "enabled": true },
 	"observability": { "enabled": true, "traces": { "enabled": true } },
 	"vars": { "SITE": "https://steelpaladin.github.io" },
 	"ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 240, "period": 60 } }]

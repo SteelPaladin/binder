@@ -1,13 +1,14 @@
-// Binder's go-between. It holds the API keys, turns five sources into one card format, and serves artwork.
-//   GET /search?m=all|film|tv|book|comic|album|game&q=...   up to 20 cards per type
+// Binder's go-between. It holds the API keys, turns TMDB, IGDB and Open Library into one card format, and serves artwork.
+// Albums aren't here: the app asks MusicBrainz and ListenBrainz itself, as their limits are per person.
+//   GET /search?m=all|film|tv|book|comic|game&q=...   up to 20 cards per type
 //   GET /match?m=...&t=title&y=year&by=person               the best card for a known title
 //   GET /item/film/123                                      a film or show with its director or creator
 //   GET /img/<source>/<s|l>/<id>                            artwork, with headers that let Binder draw it
 //   GET /health                                             which sources have keys
 const UA = 'Binder/1.2 (https://github.com/SteelPaladin/binder)';
-const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'album', 'game'];
+const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'game'];
 // Popularity needed for Common, Uncommon, Rare and Ultra rare. Anything lower is Secret rare.
-const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], album: [1500000, 500000, 150000, 30000], game: [1000, 300, 100, 30] };
+const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], game: [1000, 300, 100, 30] };
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV film', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Adventure', 10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10766: 'Soap', 10767: 'Talk', 10768: 'War' };
 
 class Problem extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
@@ -58,20 +59,7 @@ const shelf = m => async (env, q, by) => { // with an author we already know wha
   return docs.filter(d => (by || d.readinglog_count || d.ratings_average) && (by || m == 'comic' || !(d.subject || []).slice(0, 12).some(s => COMIC.test(s)))).slice(0, 20).map(d => card(m, 'ol-' + d.key.split('/').pop().toLowerCase(), { t: d.title, y: d.first_publish_year || null, by: d.author_name?.[0], s: round(d.ratings_average, 100), x: 5, n: d.readinglog_count, word: 'readers', img: d.cover_i ? 'ol/' + d.cover_i : '' }));
 };
 
-/* Albums: MusicBrainz for the details, ListenBrainz for popularity, Cover Art Archive for sleeves */
-const wait = ms => new Promise(r => setTimeout(r, ms));
-async function musicbrainz(params) { // it allows about one request a second and often asks callers to come back
-  for (let i = 0; ; i++) try { return await get('https://musicbrainz.org/ws/2/release-group?' + new URLSearchParams({ fmt: 'json', ...params })); } catch (e) { if (e.code != 'source_busy' || i > 1) throw e; await wait(1100 + i * 900); }
-}
-async function albumSearch(env, q, by) {
-  const esc = s => s.replace(/[+\-&|!(){}\[\]^"~*?:\\/]/g, '\\$&');
-  const found = (await musicbrainz(by ? { limit: '15', query: `releasegroup:"${esc(q)}" AND artist:"${esc(by)}"` } : { limit: '50', dismax: 'true', query: q }))['release-groups'] || [];
-  const groups = found.filter(g => by || (['Album', 'EP'].includes(g['primary-type']) && !(g['secondary-types'] || []).some(t => /Interview|Audiobook|Spokenword/.test(t)))).slice(0, 30); if (!groups.length) return [];
-  const heard = {}; try { for (const p of await get('https://api.listenbrainz.org/1/popularity/release-group', { method: 'POST', body: JSON.stringify({ release_group_mbids: groups.map(g => g.id) }), headers: { 'content-type': 'application/json' } })) heard[p.release_group_mbid] = p.total_listen_count || 0; } catch (e) { console.warn(JSON.stringify({ source: 'listenbrainz', error: String(e.message) })); }
-  return groups.map(g => card('album', 'mb-' + g.id, { t: g.title, y: year(g['first-release-date']), by: (g['artist-credit'] || []).map(a => a.name + (a.joinphrase || '')).join(''), s: null, x: 10, n: heard[g.id], word: 'plays', img: 'caa/' + g.id }));
-}
-
-const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic'), album: albumSearch };
+const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic') };
 
 async function search(env, m, q) {
   const list = m == 'all' ? TYPES : [m], done = await Promise.allSettled(list.map(k => SEARCH[k](env, q))), items = [], missing = {};
@@ -80,7 +68,7 @@ async function search(env, m, q) {
 }
 // Picks the result with the same title, nearest year and, when known, the same person.
 async function match(env, m, t, y, by) {
-  const query = t.replace(/\s*\([^)]*\)$/, ''), named = by && ['book', 'comic', 'album'].includes(m); let list = await SEARCH[m](env, query, named ? by : ''); if (!list.length && named) list = await SEARCH[m](env, `${query} ${by}`);
+  const query = t.replace(/\s*\([^)]*\)$/, ''), named = by && ['book', 'comic'].includes(m); let list = await SEARCH[m](env, query, named ? by : ''); if (!list.length && named) list = await SEARCH[m](env, `${query} ${by}`);
   const want = flat(query), who = flat(by || ''); let best = null, top = 0;
   for (const c of list) { const got = flat(c.t); let k = got == want ? 60 : got.startsWith(want + ' ') || want.startsWith(got + ' ') ? 34 : 0; if (!k) continue; const gap = y && c.y ? Math.abs(y - c.y) : 5; k += gap == 0 ? 25 : gap == 1 ? 18 : gap < 4 ? 6 : named ? 0 : -25; if (who && flat(c.by).includes(who.split(' ').pop())) k += 15; k += Math.min(8, Math.log10(1 + c.n) * 1.4) + (c.img ? 3 : 0); if (k > top) { top = k; best = c; } }
   if (!best || top < 45) throw new Problem(404, 'no_match'); return m == 'film' ? screenItem(env, m, best.id.split('-').pop()) : best;
@@ -101,7 +89,7 @@ async function image(src, size, id) {
 
 async function route(request, env) {
   const url = new URL(request.url), q = k => (url.searchParams.get(k) || '').trim().slice(0, 120), json = (b, age) => Response.json(b, { headers: { 'cache-control': age ? `public, max-age=${age}` : 'no-store' } }); let hit;
-  if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true, albums: true });
+  if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true });
   if (hit = url.pathname.match(/^\/img\/([a-z]+)\/([sl])\/([\w.-]{1,80})$/)) return image(hit[1], hit[2], hit[3]);
   if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'none' })).success) throw new Problem(429, 'slow_down');
   if (hit = url.pathname.match(/^\/item\/(film|tv)\/(\d{1,9})$/)) return json(await screenItem(env, hit[1], hit[2]), 7 * DAY);
