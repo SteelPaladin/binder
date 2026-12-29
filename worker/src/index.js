@@ -12,7 +12,8 @@ const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 8
 
 class Problem extends Error { constructor(status, code, from) { super(code); this.status = status; this.code = code; this.from = from; } }
 const flat = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const tier = (m, n) => { const i = CUTS[m].findIndex(c => n >= c); return i < 0 ? 4 : i; };
+// Nobody having rated it yet says nothing about rarity (it may not be out), so that stays Common.
+const tier = (m, n) => { if (!n) return 0; const i = CUTS[m].findIndex(c => n >= c); return i < 0 ? 4 : i; };
 const year = d => +String(d || '').slice(0, 4) || null;
 const round = (n, k) => n ? Math.round(n * k) / k : null;
 
