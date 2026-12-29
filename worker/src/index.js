@@ -90,7 +90,7 @@ async function image(src, size, id) {
 }
 
 async function route(request, env) {
-  const url = new URL(request.url), q = k => (url.searchParams.get(k) || '').trim().slice(0, 120), json = (b, age) => Response.json(b, { headers: { 'cache-control': age ? `public, max-age=${age}` : 'no-store' } }); let hit;
+  const url = new URL(request.url), q = k => (url.searchParams.get(k) || '').trim().slice(0, 120), json = (b, age) => Response.json(b, { headers: age ? { 'cache-control': 'public, max-age=1800', 'cloudflare-cdn-cache-control': `public, max-age=${age}` } : { 'cache-control': 'no-store' } }); let hit;
   if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true });
   if (hit = url.pathname.match(/^\/img\/([a-z]+)\/([sl])\/([\w.-]{1,80})$/)) return image(hit[1], hit[2], hit[3]);
   if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'none' })).success) throw new Problem(429, 'slow_down');
@@ -104,7 +104,7 @@ export default {
   async fetch(request, env) {
     const head = { 'access-control-allow-origin': env.SITE || '*', 'access-control-allow-methods': 'GET' }; if (request.method == 'OPTIONS') return new Response(null, { status: 204, headers: head });
     let r; try { if (request.method != 'GET' && request.method != 'HEAD') throw new Problem(405, 'get_only'); r = await route(request, env); }
-    catch (e) { const known = e instanceof Problem; if (!known) console.error(JSON.stringify({ path: new URL(request.url).pathname, error: String(e) })); const code = known ? e.code : e.name == 'TimeoutError' ? 'source_busy' : 'unexpected'; r = Response.json({ error: code, ...(known && e.from && { source_status: e.from }) }, { status: known ? e.status : e.name == 'TimeoutError' ? 503 : 500, headers: { 'cache-control': ['no_match', 'no_art'].includes(code) && e.status == 404 ? `public, max-age=${DAY}` : 'no-store' } }); }
+    catch (e) { const known = e instanceof Problem; if (!known) console.error(JSON.stringify({ path: new URL(request.url).pathname, error: String(e) })); const code = known ? e.code : e.name == 'TimeoutError' ? 'source_busy' : 'unexpected'; r = Response.json({ error: code, ...(known && e.from && { source_status: e.from }) }, { status: known ? e.status : e.name == 'TimeoutError' ? 503 : 500, headers: { 'cache-control': ['no_match', 'no_art'].includes(code) && e.status == 404 ? 'public, max-age=3600' : 'no-store' } }); }
     for (const k in head) r.headers.set(k, head[k]); return r;
   }
 };
