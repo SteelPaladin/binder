@@ -1,0 +1,14 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "binder-api",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-17",
+	"workers_dev": true,
+	// Repeat requests are answered from Cloudflare's cache without using the sources' limits.
+	"cache": { "enabled": true, "cross_version_cache": true },
+	"observability": { "enabled": true, "traces": { "enabled": true } },
+	"vars": { "SITE": "https://steelpaladin.github.io" },
+	"ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 240, "period": 60 } }]
+	// Secrets, added in the Cloudflare dashboard and never in this repo:
+	// TMDB_TOKEN, TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET
+}

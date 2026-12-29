@@ -14,6 +14,12 @@ Plain HTML, CSS and JavaScript with no build step. Pushing to `main` updates the
 
 Collections are stored in each person's own browser. There are no accounts yet.
 
+## Live search and artwork
+
+`worker/` is a small Cloudflare Worker that holds the API keys and talks to TMDB, IGDB, Open Library, MusicBrainz, ListenBrainz and the Cover Art Archive. Cloudflare builds it from this repo (root directory `worker`). Its secrets, `TMDB_TOKEN`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, are set in the Cloudflare dashboard and never stored here. `config.js` holds its address; leave that empty to run on the built-in titles alone.
+
+Run `npm test` in `worker/` to check it.
+
 ## Data
 
 Rarity uses public popularity snapshots: IMDb votes via [vega-datasets](https://github.com/vega/vega-datasets) (films) and [TidyTuesday](https://github.com/rfordatascience/tidytuesday) (TV), Goodreads ratings via [goodbooks-10k](https://github.com/zygmuntz/goodbooks-10k) (books and comics), Steam owners via TidyTuesday (games), and Spotify popularity with Rolling Stone 500 ranks via TidyTuesday (albums). Check each source's terms before any commercial use.

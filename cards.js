@@ -163,6 +163,14 @@ const Cards = (() => {
     c.globalCompositeOperation = 'overlay'; c.globalAlpha = .13; c.fillStyle = grain(c); c.fillRect(0, 0, w, h); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     const g = c.createRadialGradient(w / 2, h * .42, h * .3, w / 2, h * .5, h * .95); g.addColorStop(0, '#0000'); g.addColorStop(1, '#0009'); c.fillStyle = g; c.fillRect(0, 0, w, h); c.restore();
   }
+  // Real artwork, when it has loaded: it.pic is the poster, cover or sleeve; it.scene a wide still.
+  function fitted(c, im, x, y, w, h, cover, top = .5) { const k = (cover ? Math.max : Math.min)(w / im.naturalWidth, h / im.naturalHeight), W = im.naturalWidth * k, H = im.naturalHeight * k; c.drawImage(im, x + (w - W) / 2, y + (h - H) * top, W, H); }
+  function picture(c, it, x, y, w, h, full) {
+    if (!it.pic && !it.scene) return art(c, it, x, y, w, h); c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.imageSmoothingQuality = 'high';
+    if (full) fitted(c, it.pic || it.scene, x, y, w, h, true, it.m == 'album' ? .5 : .12); else if (it.scene) fitted(c, it.scene, x, y, w, h, true);
+    else { const s = document.createElement('canvas'); s.width = 24; s.height = 20; const z = s.getContext('2d'); fitted(z, it.pic, 0, 0, 24, 20, true); c.imageSmoothingEnabled = true; c.drawImage(s, x - 30, y - 30, w + 60, h + 60); c.fillStyle = '#0000006e'; c.fillRect(x, y, w, h); c.shadowColor = '#000a'; c.shadowBlur = 34; c.shadowOffsetY = 10; fitted(c, it.pic, x, y + 20, w, h - 40, false); c.shadowColor = '#0000'; }
+    c.restore();
+  }
   function star(c, x, y, R, k) { // k: 0 empty, .5 half, 1 full
     const path = () => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? R * .45 : R; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); };
     const f = c.fillStyle; path(); c.save(); c.globalAlpha *= .22; c.fill(); c.restore(); if (k) { c.save(); c.beginPath(); c.rect(x - R, y - R, R * 2 * k, R * 2); c.clip(); path(); c.fillStyle = f; c.fill(); c.restore(); }
@@ -194,22 +202,22 @@ const Cards = (() => {
   function frame(c, it) {
     const M = MEDIA[it.m]; rr(c, 0, 0, W, H, 38); c.clip(); c.fillStyle = border(c, it.r); c.fillRect(0, 0, W, H); rr(c, 15, 15, W - 30, H - 30, 25); c.fillStyle = grad(c, 0, 0, W * .5, H, [M.deep, '#0d0b0b']); c.fill(); c.clip(); c.globalCompositeOperation = 'overlay'; c.globalAlpha = .1; c.fillStyle = grain(c); c.fillRect(0, 0, W, H); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
   }
-  function footer(c, it) { gem(c, it.r, 54, 990, 10, it.r ? '#fff' : '#ffffffb0'); c.fillStyle = '#ffffffd9'; c.textAlign = 'left'; c.font = `600 24px ${TEXT}`; c.fillText(RARITY[it.r], 78 + Math.max(0, it.r - 2) * 19, 991); c.textAlign = 'right'; c.fillStyle = '#ffffff90'; c.font = `500 24px ${TEXT}`; c.fillText('No. ' + it.n, 706, 991); }
+  function footer(c, it) { gem(c, it.r, 54, 990, 10, it.r ? '#fff' : '#ffffffb0'); c.fillStyle = '#ffffffd9'; c.textAlign = 'left'; c.font = `600 24px ${TEXT}`; c.fillText(RARITY[it.r], 78 + Math.max(0, it.r - 2) * 19, 991); c.textAlign = 'right'; c.fillStyle = '#ffffff90'; c.font = `500 24px ${TEXT}`; if (it.n) c.fillText('No. ' + it.n, 706, 991); }
   function front(c, it, row) {
     const M = MEDIA[it.m], full = it.r > 2; c.save(); frame(c, it); c.textBaseline = 'middle';
-    if (full) { art(c, it, 15, 15, 720, 760); c.fillStyle = grad(c, 0, 15, 0, 150, ['#000000a8', '#00000000']); c.fillRect(0, 15, W, 135); c.fillStyle = grad(c, 0, 440, 0, 780, ['#0b090900', '#0b0909f2', '#0b0909']); c.fillRect(0, 440, W, H); }
-    else { art(c, it, 36, 84, 678, 556); c.lineWidth = 3; c.strokeStyle = it.r == 2 ? '#e9c878' : it.r == 1 ? '#cfd7de' : '#ffffff40'; c.strokeRect(36, 84, 678, 556); }
-    c.fillStyle = '#ffffffe0'; c.font = `600 26px ${TEXT}`; c.textAlign = 'left'; c.fillText(M.name, 44, 52); c.textAlign = 'right'; c.fillText(it.y, 706, 52);
+    if (full) { picture(c, it, 15, 15, 720, 760, true); c.fillStyle = grad(c, 0, 15, 0, 150, ['#000000a8', '#00000000']); c.fillRect(0, 15, W, 135); c.fillStyle = grad(c, 0, 440, 0, 780, ['#0b090900', '#0b0909f2', '#0b0909']); c.fillRect(0, 440, W, H); }
+    else { picture(c, it, 36, 84, 678, 556); c.lineWidth = 3; c.strokeStyle = it.r == 2 ? '#e9c878' : it.r == 1 ? '#cfd7de' : '#ffffff40'; c.strokeRect(36, 84, 678, 556); }
+    c.fillStyle = '#ffffffe0'; c.font = `600 26px ${TEXT}`; c.textAlign = 'left'; c.fillText(M.name, 44, 52); c.textAlign = 'right'; c.fillText(it.y || '', 706, 52);
     disc(c, 662, 640, 41, border(c, it.r)); disc(c, 662, 640, 36, M.main); icon(c, it.m, 662, 640, 38);
     c.textAlign = 'left'; c.fillStyle = '#fff'; title(c, it.t, 44, 714, 655); c.font = `500 27px ${TEXT}`; c.fillStyle = M.tint; c.fillText(clip(c, (M.by && !it.g ? M.by + ' ' : '') + it.by, 655), 45, 785);
     c.fillStyle = '#ffffff2e'; c.fillRect(44, 822, 662, 1.5); c.fillRect(44, 950, 662, 1.5); const P = short(it.p), rated = row && row.log && row.rate;
     const col = (x, big, small, lab, f = '#fff') => { c.fillStyle = f; c.font = `600 45px ${TEXT}`; track(c, -.8); c.fillText(big, x, 869); const w = c.measureText(big).width; track(c, 0); if (small) { c.fillStyle = '#ffffff90'; c.font = `500 25px ${TEXT}`; c.fillText(small, x + w + 4, 874); } c.fillStyle = '#ffffffa8'; c.font = `500 24px ${TEXT}`; c.fillText(lab, x, 916); return w; };
-    if (it.m == 'album') col(44, String(it.s), '/500', 'Critics’ rank'); else if (it.s == null) col(44, '–', '', 'Public score'); else col(44, String(it.s), '/' + it.x, 'Public score'); col(290, P[0], '', P[1][0].toUpperCase() + P[1].slice(1));
+    if (it.m == 'album') it.s == null ? col(44, String(it.y || '–'), '', 'Released') : col(44, String(it.s), '/500', 'Critics’ rank'); else if (it.s == null) col(44, '–', '', 'Public score'); else col(44, String(it.s), '/' + it.x, 'Public score'); col(290, P[0], '', P[1][0].toUpperCase() + P[1].slice(1));
     if (rated) { const w = col(520, String(row.rate), '', 'Your rating'); c.fillStyle = M.tint; star(c, 520 + w + 26, 867, 18, 1); } else col(520, '–', '', row && row.log ? 'No rating' : 'Your rating', '#ffffff70'); footer(c, it); c.restore();
   }
   function longDate(d) { const [y, m, k] = d.split('-').map(Number); return new Date(y, m - 1, k).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); }
   function back(c, it, row) {
-    const M = MEDIA[it.m]; c.save(); frame(c, it); c.textBaseline = 'middle'; c.fillStyle = '#ffffffe0'; c.font = `600 26px ${TEXT}`; c.textAlign = 'left'; c.fillText(M.name, 44, 52); c.textAlign = 'right'; c.fillText(it.y, 706, 52); c.textAlign = 'left'; c.fillStyle = '#fff'; title(c, it.t, 44, 134, 655, 54); c.fillStyle = '#ffffff2e'; c.fillRect(44, 196, 662, 1.5); c.fillRect(44, 950, 662, 1.5);
+    const M = MEDIA[it.m]; c.save(); frame(c, it); c.textBaseline = 'middle'; c.fillStyle = '#ffffffe0'; c.font = `600 26px ${TEXT}`; c.textAlign = 'left'; c.fillText(M.name, 44, 52); c.textAlign = 'right'; c.fillText(it.y || '', 706, 52); c.textAlign = 'left'; c.fillStyle = '#fff'; title(c, it.t, 44, 134, 655, 54); c.fillStyle = '#ffffff2e'; c.fillRect(44, 196, 662, 1.5); c.fillRect(44, 950, 662, 1.5);
     if (row && row.log) {
       c.fillStyle = M.tint; if (row.rate) starRow(c, 44, 256, 29, row.rate); else { c.font = `600 34px ${TEXT}`; c.fillText('Logged', 44, 256); } c.fillStyle = '#ffffffb0'; c.textAlign = 'right'; c.font = `500 26px ${TEXT}`; c.fillText(longDate(row.date), 706, 257); c.textAlign = 'left'; c.fillStyle = row.text ? '#fffffff2' : '#ffffff80';
       let s = 42, l; const text = row.text || 'No review yet.'; do { c.font = `500 ${s}px ${TEXT}`; l = lines(c, text, 655); s -= 2; } while (l.length * (s + 2) * 1.36 > 600 && s > 20); const lh = (s + 2) * 1.36, max = Math.floor(600 / lh); if (l.length > max) { l = l.slice(0, max); l[max - 1] = l[max - 1].slice(0, -1) + '…'; } l.forEach((t, i) => c.fillText(t, 44, 346 + i * lh));
