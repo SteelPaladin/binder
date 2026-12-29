@@ -1,1 +1,1 @@
-{ "name": "binder-api", "private": true, "type": "module", "scripts": { "test": "node --test", "check": "wrangler deploy --dry-run", "deploy": "wrangler deploy" }, "devDependencies": { "wrangler": "^4.177.0" } }
+{ "name": "binder-api", "private": true, "type": "module", "scripts": { "test": "node --test", "check": "wrangler deploy --dry-run --config ../wrangler.jsonc", "deploy": "wrangler deploy --config ../wrangler.jsonc" }, "devDependencies": { "wrangler": "^4.177.0" } }

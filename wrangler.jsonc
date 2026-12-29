@@ -1,7 +1,9 @@
 {
-	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "binder-api",
-	"main": "src/index.js",
+	"$schema": "worker/node_modules/wrangler/config-schema.json",
+	"name": "binder",
+	"main": "worker/src/index.js",
+	// The site itself. Anything that isn't one of its files goes to the go-between.
+	"assets": { "directory": "." },
 	"compatibility_date": "2026-12-17",
 	"workers_dev": true,
 	// Repeat requests are answered from Cloudflare's cache without using the sources' limits.
