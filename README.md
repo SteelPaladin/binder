@@ -16,7 +16,7 @@ Collections are stored in each person's own browser. There are no accounts yet.
 
 ## Live search and artwork
 
-`worker/` is a small Cloudflare Worker that holds the API keys and talks to TMDB, IGDB, Open Library and the Cover Art Archive. Albums are looked up by the app itself from MusicBrainz and ListenBrainz. Cloudflare builds it from this repo using `wrangler.jsonc`, and serves the site from the same address. Its secrets, `TMDB_TOKEN`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, are set in the Cloudflare dashboard and never stored here. `config.js` holds its address; leave that empty to run on the built-in titles alone.
+`worker/` is a small Cloudflare Worker that holds the API keys and talks to TMDB, IGDB, Open Library and Deezer. Cloudflare builds it from this repo using `wrangler.jsonc`, and serves the site from the same address. Its secrets, `TMDB_TOKEN`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, are set in the Cloudflare dashboard and never stored here. `config.js` holds its address; leave that empty to run on the built-in titles alone.
 
 Run `npm test` in `worker/` to check it.
 

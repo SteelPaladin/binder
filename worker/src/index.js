@@ -1,14 +1,13 @@
-// Binder's go-between. It holds the API keys, turns TMDB, IGDB and Open Library into one card format, and serves artwork.
-// Albums aren't here: the app asks MusicBrainz and ListenBrainz itself, as their limits are per person.
-//   GET /search?m=all|film|tv|book|comic|game&q=...   up to 20 cards per type
+// Binder's go-between. It holds the API keys, turns TMDB, IGDB, Open Library and Deezer into one card format, and serves artwork.
+//   GET /search?m=all|film|tv|book|comic|album|game&q=...   up to 20 cards per type
 //   GET /match?m=...&t=title&y=year&by=person               the best card for a known title
 //   GET /item/film/123                                      a film or show with its director or creator
 //   GET /img/<source>/<s|l>/<id>                            artwork, with headers that let Binder draw it
 //   GET /health                                             which sources have keys
 const UA = 'Binder/1.2 (https://github.com/SteelPaladin/binder)';
-const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'game'];
+const DAY = 86400, TYPES = ['film', 'tv', 'book', 'comic', 'album', 'game'];
 // Popularity needed for Common, Uncommon, Rare and Ultra rare. Anything lower is Secret rare.
-const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], game: [1000, 300, 100, 30] };
+const CUTS = { film: [5000, 1500, 400, 80], tv: [2000, 600, 200, 60], book: [1500, 300, 80, 15], comic: [140, 50, 15, 5], album: [60000, 15000, 3000, 400], game: [1000, 300, 100, 30] };
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV film', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Adventure', 10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10766: 'Soap', 10767: 'Talk', 10768: 'War' };
 
 class Problem extends Error { constructor(status, code, from) { super(code); this.status = status; this.code = code; this.from = from; } }
@@ -61,7 +60,18 @@ const shelf = m => async (env, q, by) => { // with an author we already know wha
   return docs.filter(d => (by || d.readinglog_count || d.ratings_average) && (by || m == 'comic' || !(d.subject || []).slice(0, 12).some(s => COMIC.test(s)))).slice(0, 20).map(d => card(m, 'ol-' + d.key.split('/').pop().toLowerCase(), { t: d.title, y: d.first_publish_year || null, by: d.author_name?.[0], s: round(d.ratings_average, 100), x: 5, n: d.readinglog_count, word: 'readers', img: d.cover_i ? 'ol/' + d.cover_i : '' }));
 };
 
-const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic') };
+/* Albums: Deezer. Its search has no year or popularity, so those come from each album's own page. It reports limits inside a normal reply. */
+async function deezer(path) { const j = await get('https://api.deezer.com' + path); if (j.error) throw new Problem(j.error.code == 800 ? 404 : 503, j.error.code == 800 ? 'not_found' : 'source_busy', j.error.code); return j; }
+async function album(d) { let more = {}; try { more = await deezer(`/album/${d.id}`); } catch (e) { console.warn(JSON.stringify({ album: d.id, error: e.message })); } return card('album', 'dz-' + d.id, { t: d.title, y: year(more.release_date), by: d.artist?.name, s: null, x: 10, n: more.fans, word: 'fans', img: /^[0-9a-f]{32}$/.test(d.md5_image) ? 'dz/' + d.md5_image : '' }); }
+const quoted = s => s.replace(/"/g, ' ');
+async function albumSearch(env, q) { const list = (await deezer(`/search/album?limit=30&q=${encodeURIComponent(q)}`)).data || []; return Promise.all(list.filter(d => d.record_type != 'single').slice(0, 12).map(album)); }
+async function albumMatch(t, by) {
+  let list = (await deezer(`/search/album?limit=15&q=${encodeURIComponent(`artist:"${quoted(by)}" album:"${quoted(t)}"`)}`)).data || []; if (!list.length) list = (await deezer(`/search/album?limit=15&q=${encodeURIComponent(`${by} ${t}`)}`)).data || [];
+  const plain = s => flat(String(s).replace(/\s*[([].*?(remaster|deluxe|edition|version|anniversary|expanded|mono|stereo|explicit).*?[)\]]/gi, '')), want = plain(t), who = flat(by).replace(/^the /, ''), mine = list.filter(d => { const a = flat(d.artist?.name || '').replace(/^the /, ''); return a.includes(who) || who.includes(a); });
+  const d = mine.find(d => flat(d.title) == want) || mine.find(d => plain(d.title) == want) || mine.find(d => plain(d.title).startsWith(want) || want.startsWith(plain(d.title))); if (!d) throw new Problem(404, 'no_match'); return album(d);
+}
+
+const SEARCH = { film: screenSearch('film'), tv: screenSearch('tv'), game: gameSearch, book: shelf('book'), comic: shelf('comic'), album: albumSearch };
 
 async function search(env, m, q) {
   const list = m == 'all' ? TYPES : [m], done = await Promise.allSettled(list.map(k => SEARCH[k](env, q))), items = [], missing = {};
@@ -70,7 +80,7 @@ async function search(env, m, q) {
 }
 // Picks the result with the same title, nearest year and, when known, the same person.
 async function match(env, m, t, y, by) {
-  const query = t.replace(/\s*\([^)]*\)$/, ''), named = by && ['book', 'comic'].includes(m); let list = await SEARCH[m](env, query, named ? by : ''); if (!list.length && named) list = await SEARCH[m](env, `${query} ${by}`);
+  if (m == 'album') return albumMatch(t, by); const query = t.replace(/\s*\([^)]*\)$/, ''), named = by && ['book', 'comic'].includes(m); let list = await SEARCH[m](env, query, named ? by : ''); if (!list.length && named) list = await SEARCH[m](env, `${query} ${by}`);
   const want = flat(query), who = flat(by || ''); let best = null, top = 0;
   for (const c of list) { const got = flat(c.t); let k = got == want ? 60 : got.startsWith(want + ' ') || want.startsWith(got + ' ') ? 34 : 0; if (!k) continue; const gap = y && c.y ? Math.abs(y - c.y) : 5; k += named ? (gap < 2 ? 6 : 0) : gap == 0 ? 25 : gap == 1 ? 18 : gap < 4 ? 6 : -25; if (who && flat(c.by).includes(who.split(' ').pop())) k += 15; k += named ? Math.min(40, Math.log10(1 + c.n) * 10) : Math.min(8, Math.log10(1 + c.n) * 1.4) + (c.img ? 3 : 0); if (k > top) { top = k; best = c; } }
   if (!best || top < 45) throw new Problem(404, 'no_match'); return m == 'film' ? screenItem(env, m, best.id.split('-').pop()) : best;
@@ -81,7 +91,7 @@ const ART = {
   tmdb: [/^[A-Za-z0-9]+\.(?:jpg|png)$/, (s, id) => `https://image.tmdb.org/t/p/${s == 's' ? 'w342' : 'w780'}/${id}`],
   igdb: [/^[a-z0-9_]+$/i, (s, id) => `https://images.igdb.com/igdb/image/upload/${s == 's' ? 't_cover_big' : 't_720p'}/${id}.jpg`],
   ol: [/^\d+$/, (s, id) => `https://covers.openlibrary.org/b/id/${id}-${s == 's' ? 'M' : 'L'}.jpg?default=false`],
-  caa: [/^[0-9a-f-]{36}$/, (s, id) => `https://coverartarchive.org/release-group/${id}/front-${s == 's' ? 250 : 500}`]
+  dz: [/^[0-9a-f]{32}$/, (s, id) => `https://cdn-images.dzcdn.net/images/cover/${id}/${s == 's' ? '250x250' : '1000x1000'}-000000-80-0-0.jpg`]
 };
 async function image(src, size, id) {
   const a = Object.hasOwn(ART, src) && ART[src]; if (!a || !a[0].test(id)) throw new Problem(404, 'not_found'); const r = await fetch(a[1](size, id), { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(12000) }), type = r.headers.get('content-type') || '';
@@ -91,7 +101,7 @@ async function image(src, size, id) {
 
 async function route(request, env) {
   const url = new URL(request.url), q = k => (url.searchParams.get(k) || '').trim().slice(0, 120), json = (b, age) => Response.json(b, { headers: age ? { 'cache-control': 'public, max-age=1800', 'cloudflare-cdn-cache-control': `public, max-age=${age}` } : { 'cache-control': 'no-store' } }); let hit;
-  if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true });
+  if (url.pathname == '/health') return json({ ok: true, films_tv: !!env.TMDB_TOKEN, games: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET), books_comics: true, albums: true });
   if (hit = url.pathname.match(/^\/img\/([a-z]+)\/([sl])\/([\w.-]{1,80})$/)) return image(hit[1], hit[2], hit[3]);
   if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'none' })).success) throw new Problem(429, 'slow_down');
   if (hit = url.pathname.match(/^\/item\/(film|tv)\/(\d{1,9})$/)) return json(await screenItem(env, hit[1], hit[2]), 7 * DAY);
