@@ -13,7 +13,7 @@
   const TAPS = !navigator.vibrate && 'switch' in HTMLInputElement.prototype;
   function buzz(p) { if (pref.hap) try { navigator.vibrate?.(p); } catch (e) { } }
   function tapSwitch() { const i = el('input', { type: 'checkbox', tabIndex: -1 }); i.setAttribute('switch', ''); i.addEventListener('click', e => e.stopPropagation()); return i; }
-  function addTaps() { for (const b of document.querySelectorAll('button,summary')) { if (b.querySelector(':scope > .hx')) continue; const l = el('label', { className: 'hx' }, tapSwitch()); l.setAttribute('aria-hidden', 'true'); b.append(l); } }
+  function addTaps() { for (const b of document.querySelectorAll('button')) { if (b.querySelector(':scope > .hx')) continue; const l = el('label', { className: 'hx' }, tapSwitch()); l.setAttribute('aria-hidden', 'true'); b.append(l); } }
   function hapState() { document.documentElement.classList.toggle('nohx', !pref.hap); $('hapS').textContent = TAPS ? 'A small tap when you press buttons, stars and cards' : !navigator.vibrate ? 'Not available in this browser' : /firefox/i.test(navigator.userAgent) ? 'Firefox blocks vibration. Try Chrome.' : 'Vibration as you rate, flip and collect. Needs touch vibration on in your phone’s settings.'; }
   if (TAPS) { for (const id of ['rate', 'view', 'hero']) { const n = $(id), l = el('label', { className: 'hxwrap' }); l.dataset.for = id; n.before(l); l.append(n, tapSwitch()); } addTaps(); let due = 0; new MutationObserver(() => { if (!due) due = requestAnimationFrame(() => { due = 0; addTaps(); }); }).observe(document.body, { childList: true, subtree: true }); document.addEventListener('click', e => { if (!pref.hap && e.target.closest?.('.hxwrap')) e.preventDefault(); }, true); }
 
@@ -113,7 +113,7 @@
   const at = e => { const b = $('rate').getBoundingClientRect(); setRate(Math.max(.5, Math.min(5, Math.ceil((e.clientX - b.left) / b.width * 10) / 2))); }; let sliding = false;
   $('rate').addEventListener('pointerdown', e => { sliding = true; try { $('rate').setPointerCapture(e.pointerId); } catch (_) { } at(e); }); $('rate').addEventListener('pointermove', e => sliding && at(e)); for (const n of ['pointerup', 'pointercancel']) $('rate').addEventListener(n, () => sliding = false);
   $('rate').addEventListener('keydown', e => { const d = { ArrowRight: .5, ArrowUp: .5, ArrowLeft: -.5, ArrowDown: -.5 }[e.key]; if (d) { e.preventDefault(); setRate(Math.max(0, Math.min(5, rate + d))); } }); $('rev').oninput = $('when').onchange = draft;
-  $('form').onsubmit = e => { e.preventDefault(); const id = fid, was = get(id)?.log; put(id, { rate, text: $('rev').value.trim(), date: $('when').value || today(), log: was || Date.now(), want: false }); drop(); $('sheet').hidden = true; if (was) buzz(BUZZ.save); openCard(id, was ? Math.PI : 0, !was); };
+  $('fSave').onclick = () => $('form').requestSubmit(); $('form').onsubmit = e => { e.preventDefault(); const id = fid, was = get(id)?.log; put(id, { rate, text: $('rev').value.trim(), date: $('when').value || today(), log: was || Date.now(), want: false }); drop(); $('sheet').hidden = true; if (was) buzz(BUZZ.save); openCard(id, was ? Math.PI : 0, !was); };
   $('fCancel').onclick = () => { drop(); closeForm(); }; $('fDel').onclick = () => { if (!$('fDel').textContent.startsWith('Tap')) { $('fDel').textContent = 'Tap again to delete its rating and review'; return; } const x = { id: fid, gone: true, u: Date.now() }; rows.set(fid, x); queue.set(fid, x); local(); flush(); drop(); $('sheet').hidden = true; closeStage(); };
 
   /* Share image */
