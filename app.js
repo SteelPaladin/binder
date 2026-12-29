@@ -7,15 +7,21 @@
   const have = () => [...rows.values()].filter(r => !r.gone && by[r.id]), get = id => { const r = rows.get(id); return r && !r.gone ? r : null; }, got = () => have().filter(r => r.log), want = () => have().filter(r => r.want && !r.log);
   const pref = { hap: true, tilt: true }; try { Object.assign(pref, JSON.parse(localStorage.getItem('binder.prefs') || '{}')); } catch (e) { } const keep = () => { try { localStorage.setItem('binder.prefs', JSON.stringify(pref)); } catch (e) { } };
 
-  /* Haptics: vibration on Android, the switch control's tap on iPhone. */
-  const BUZZ = { tick: 9, flip: 14, save: [12, 40, 18] }, WIN = [[22], [16, 50, 24], [16, 45, 20, 45, 34], [14, 40, 18, 40, 24, 40, 50], [14, 36, 16, 36, 20, 36, 26, 36, 90]];
-  function buzz(p) { if (!pref.hap) return; try { if (navigator.vibrate) return void navigator.vibrate(p); const l = el('label', { ariaHidden: 'true' }), i = el('input', { type: 'checkbox' }); i.setAttribute('switch', ''); l.style.display = 'none'; l.append(i); document.body.append(l); l.click(); l.remove(); } catch (e) { } }
+  /* Haptics. Android vibrates on request. iPhones only tap when a finger lands on a real
+     switch control (since iOS 26.5), so there each button carries an invisible one. */
+  const BUZZ = { tick: 22, flip: 32, save: [28, 50, 38] }, WIN = [[45], [30, 60, 50], [30, 55, 38, 55, 65], [28, 50, 34, 50, 42, 50, 90], [28, 45, 32, 45, 38, 45, 46, 45, 150]];
+  const TAPS = !navigator.vibrate && 'switch' in HTMLInputElement.prototype;
+  function buzz(p) { if (pref.hap) try { navigator.vibrate?.(p); } catch (e) { } }
+  function tapSwitch() { const i = el('input', { type: 'checkbox', tabIndex: -1 }); i.setAttribute('switch', ''); i.addEventListener('click', e => e.stopPropagation()); return i; }
+  function addTaps() { for (const b of document.querySelectorAll('button,summary')) { if (b.querySelector(':scope > .hx')) continue; const l = el('label', { className: 'hx' }, tapSwitch()); l.setAttribute('aria-hidden', 'true'); b.append(l); } }
+  function hapState() { document.documentElement.classList.toggle('nohx', !pref.hap); $('hapS').textContent = TAPS ? 'A small tap when you press buttons, stars and cards' : !navigator.vibrate ? 'Not available in this browser' : /firefox/i.test(navigator.userAgent) ? 'Firefox blocks vibration. Try Chrome.' : 'Vibration as you rate, flip and collect. Needs touch vibration on in your phone’s settings.'; }
+  if (TAPS) { for (const id of ['rate', 'view', 'hero']) { const n = $(id), l = el('label', { className: 'hxwrap' }); l.dataset.for = id; n.before(l); l.append(n, tapSwitch()); } addTaps(); let due = 0; new MutationObserver(() => { if (!due) due = requestAnimationFrame(() => { due = 0; addTaps(); }); }).observe(document.body, { childList: true, subtree: true }); document.addEventListener('click', e => { if (!pref.hap && e.target.closest?.('.hxwrap')) e.preventDefault(); }, true); }
 
   /* Tilt: the phone's own movement leans the cards, measured from how it is being held. */
   let tilt = 'idle', base = null, sm = [0, 0], tickAt = 0;
   function onTilt(e) {
     if (e.beta == null || e.gamma == null) return; tilt = 'on'; const a = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180, x = e.beta * Math.cos(a) - e.gamma * Math.sin(a), y = e.gamma * Math.cos(a) + e.beta * Math.sin(a); if (!base || Math.abs(x - base[0]) > 60 || Math.abs(y - base[1]) > 60) base = [x, y]; base[0] += (x - base[0]) * .006; base[1] += (y - base[1]) * .006; const lim = v => Math.max(-22, Math.min(22, v)); sm[0] += (lim(x - base[0]) - sm[0]) * .22; sm[1] += (lim(y - base[1]) - sm[1]) * .22;
-    Stage.lean(sm[0] * .021, sm[1] * .026); const n = performance.now(); if (n - tickAt > 33 && $('stage').hidden) { tickAt = n; const s = document.documentElement.style; s.setProperty('--tx', (-sm[0] * .4).toFixed(1) + 'deg'); s.setProperty('--ty', (sm[1] * .55).toFixed(1) + 'deg'); }
+    Stage.lean(sm[0] * .012, sm[1] * .015); const n = performance.now(); if (n - tickAt > 33 && $('stage').hidden) { tickAt = n; const s = document.documentElement.style; s.setProperty('--tx', (-sm[0] * .24).toFixed(1) + 'deg'); s.setProperty('--ty', (sm[1] * .32).toFixed(1) + 'deg'); }
   }
   function tiltOff() { removeEventListener('deviceorientation', onTilt); Stage.lean(0, 0); base = null; sm = [0, 0]; for (const k of ['--tx', '--ty']) document.documentElement.style.removeProperty(k); tilt = 'idle'; }
   async function tiltOn(tapped) {
@@ -59,10 +65,11 @@
     f.sort({ new: (a, b) => b.log - a.log, rare: (a, b) => by[b.id].r - by[a.id].r || b.log - a.log, rate: (a, b) => b.rate - a.rate || b.log - a.log, az: (a, b) => by[a.id].t.localeCompare(by[b.id].t) }[s]); $('cN').textContent = f.length ? `${f.length} collected` : `No ${M[view.c].plural == 'TV' ? 'TV shows' : M[view.c].plural.toLowerCase()} yet`; fill($('grid'), ...f.map(r => tile(by[r.id])));
   }
   const BM = '<svg viewBox="0 0 24 24"><path d="M6.5 3.5h11v17L12 16l-5.5 4.5z"/></svg>', PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>', TICK = '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  const glyph = (b, svg) => { b.querySelector('svg')?.remove(); b.insertAdjacentHTML('afterbegin', svg); };
   function setWant(id, on) { put(id, { want: on }); buzz(on ? BUZZ.save : BUZZ.tick); }
   function item(it) {
     const li = el('li'), go = el('button', { type: 'button', className: 'go', onclick: () => openCard(it.id) }, lazy(el('div', { className: 'th' }), it, .2), el('span', {}, el('b', { textContent: it.t }), el('small', { textContent: `${view.f == 'all' ? M[it.m].name + ', ' : ''}${it.y}, ${it.by}` }))), w = el('button', { type: 'button' }), a = el('button', { type: 'button' });
-    const paint = () => { const r = get(it.id); w.className = 'icon' + (r?.want && !r.log ? ' on' : ''); w.innerHTML = BM; w.style.visibility = r?.log ? 'hidden' : ''; w.setAttribute('aria-label', (r?.want ? 'Remove from watchlist: ' : 'Add to watchlist: ') + it.t); a.className = 'icon add' + (r?.log ? ' on' : ''); a.innerHTML = r?.log ? TICK : PLUS; a.setAttribute('aria-label', (r?.log ? 'Collected: ' : `Log as ${VERB[it.m]}: `) + it.t); }; w.onclick = () => { setWant(it.id, !get(it.id)?.want); paint(); }; a.onclick = () => get(it.id)?.log ? openCard(it.id) : openForm(it.id); paint(); li.append(go, w, a); return li;
+    const paint = () => { const r = get(it.id); w.className = 'icon' + (r?.want && !r.log ? ' on' : ''); glyph(w, BM); w.style.visibility = r?.log ? 'hidden' : ''; w.setAttribute('aria-label', (r?.want ? 'Remove from watchlist: ' : 'Add to watchlist: ') + it.t); a.className = 'icon add' + (r?.log ? ' on' : ''); glyph(a, r?.log ? TICK : PLUS); a.setAttribute('aria-label', (r?.log ? 'Collected: ' : `Log as ${VERB[it.m]}: `) + it.t); }; w.onclick = () => { setWant(it.id, !get(it.id)?.want); paint(); }; a.onclick = () => get(it.id)?.log ? openCard(it.id) : openForm(it.id); paint(); li.append(go, w, a); return li;
   }
   const flat = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f’']/g, '');
   function drawFind() {
@@ -76,7 +83,7 @@
   function drawYou() {
     const a = got(), rated = a.filter(r => r.rate), pins = a.filter(r => r.pin), year = today().slice(0, 4), fig = (v, t) => el('div', {}, el('b', { textContent: v }), el('small', { textContent: t })); $('figs').replaceChildren(fig(a.length, 'Collected'), fig(a.filter(r => r.date.startsWith(year)).length, 'In ' + year), fig(rated.length ? (rated.reduce((s, r) => s + r.rate, 0) / rated.length).toFixed(1) : '–', 'Average rating'));
     fill($('pins'), ...pins.map(r => tile(by[r.id]))); $('pnone').hidden = pins.length > 0; $('pnone').textContent = 'Open a card and tap the heart to keep up to four favourites here.'; const n = f => a.filter(r => f(by[r.id])).length, t = TYPES.map(m => n(i => i.m == m)), q = Cards.RARITY.map((_, r) => n(i => i.r == r)); $('media').replaceChildren(...TYPES.map((m, i) => bar(M[m].plural, t[i], Math.max(...t), M[m].main))); $('rar').replaceChildren(...Cards.RARITY.map((x, r) => bar(x, q[r], Math.max(...q), ['#8b837a', '#c4cdd6', '#dcab45', '#a9d8f2', '#ff9d8a'][r])));
-    const h = Array.from({ length: 10 }, (_, i) => rated.filter(r => r.rate == (i + 1) / 2).length), top = Math.max(...h, 1), bars = el('div', { className: 'bars' }, ...h.map(v => el('div', { style: `height:${v / top * 100}%;${v ? '' : 'opacity:.2'}` }))); bars.setAttribute('role', 'img'); bars.setAttribute('aria-label', h.map((v, i) => `${(i + 1) / 2} stars: ${v}`).join(', ')); $('hist').replaceChildren(rated.length ? el('div', {}, bars, el('div', { className: 'ax' }, el('span', { textContent: '½ star' }), el('span', { textContent: '5 stars' }))) : el('p', { className: 'none', textContent: 'Rate something to see your spread.' })); $('setHap').checked = pref.hap; showTilt();
+    const h = Array.from({ length: 10 }, (_, i) => rated.filter(r => r.rate == (i + 1) / 2).length), top = Math.max(...h, 1), bars = el('div', { className: 'bars' }, ...h.map(v => el('div', { style: `height:${v / top * 100}%;${v ? '' : 'opacity:.2'}` }))); bars.setAttribute('role', 'img'); bars.setAttribute('aria-label', h.map((v, i) => `${(i + 1) / 2} stars: ${v}`).join(', ')); $('hist').replaceChildren(rated.length ? el('div', {}, bars, el('div', { className: 'ax' }, el('span', { textContent: '½ star' }), el('span', { textContent: '5 stars' }))) : el('p', { className: 'none', textContent: 'Rate something to see your spread.' })); $('setHap').checked = pref.hap; hapState(); showTilt();
   }
   function draw() { for (const t of ['home', 'find', 'watch', 'you']) $('v-' + t).hidden = t != tab; for (const b of document.querySelectorAll('nav button')) b.dataset.t == tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); ({ home: drawHome, find: drawFind, watch: drawWatch, you: drawYou })[tab](); }
   function go(t) { if (tab == 'home' && t != 'home' && $('stage').hidden) Stage.stop(); tab = t; draw(); scrollTo(0, 0); }
@@ -126,7 +133,7 @@
 
   $('sClose').onclick = closeStage; $('hB').onclick = $('wB').onclick = () => go('find'); $('more').onclick = () => { view.shown += 30; drawFind(); }; $('q').oninput = () => { view.shown = 30; drawFind(); }; $('sort').onchange = drawHome; Stage.edge = () => buzz(BUZZ.tick);
   for (const b of document.querySelectorAll('nav button')) b.onclick = () => { buzz(BUZZ.tick); go(b.dataset.t); };
-  $('setHap').onchange = e => { pref.hap = e.target.checked; keep(); buzz(BUZZ.save); }; $('setTilt').onchange = e => { pref.tilt = e.target.checked; keep(); if (pref.tilt) { tilt = 'idle'; tiltOn(true); } else { tiltOff(); showTilt(); } };
+  $('setHap').onchange = e => { pref.hap = e.target.checked; keep(); hapState(); buzz(WIN[2]); }; $('setTilt').onchange = e => { pref.tilt = e.target.checked; keep(); if (pref.tilt) { tilt = 'idle'; tiltOn(true); } else { tiltOff(); showTilt(); } };
   /* Moving a collection between devices or addresses */
   const bk = t => $('bkMsg').textContent = t; $('bkCopy').onclick = async () => { const a = have(); if (!a.length) return bk('There’s nothing to copy yet.'); const t = 'binder1:' + JSON.stringify(a); try { await navigator.clipboard.writeText(t); bk(`Copied ${a.length} ${a.length == 1 ? 'title' : 'titles'}. Now paste it into Binder at the other end.`); } catch (e) { $('bkBox').hidden = false; $('bkText').value = t; $('bkText').select(); bk('Copying was blocked here. Select the text above and copy it yourself.'); } };
   $('bkOpen').onclick = () => { $('bkBox').hidden = !$('bkBox').hidden; $('bkText').value = ''; bk(''); if (!$('bkBox').hidden) $('bkText').focus(); };
@@ -142,6 +149,6 @@
     try { const res = await fetch('catalogue.json'); if (!res.ok) throw 0; L = await res.json(); } catch (e) { $('hT').textContent = 'Couldn’t load the card list'; $('hM').textContent = 'Check your connection and reload.'; return; }
     L.forEach(it => { by[it.id] = it; it.ft = flat(it.t); it.find = flat(`${it.t} ${it.by} ${it.y}`); }); try { (JSON.parse(localStorage.getItem(KEY)) || []).forEach(r => { const x = clean(r); if (x) rows.set(x.id, x); }); } catch (e) { }
     await Promise.race([Promise.all(['700 20px "Hanken Grotesk"', '600 20px "Hanken Grotesk"', '500 20px "Hanken Grotesk"'].map(f => document.fonts.load(f))).catch(() => { }), new Promise(r => setTimeout(r, 2500))]);
-    ready = true; draw(); if (window.claude?.use) { connect(); claude.use('downloads').then(d => dl = d).catch(() => { }); } tiltOn(false);
+    ready = true; hapState(); draw(); if (window.claude?.use) { connect(); claude.use('downloads').then(d => dl = d).catch(() => { }); } tiltOn(false);
   })();
 }
